@@ -1,0 +1,5 @@
+#!/bin/sh
+# 谛听命令行入口
+DIR="$(cd "$(dirname "$0")/.." && pwd)"
+NODE="${DITING_NODE:-node}"
+exec "$NODE" --disable-warning=ExperimentalWarning "$DIR/src/cli.ts" "$@"

@@ -1,0 +1,16 @@
+{
+  "name": "diting",
+  "version": "1.0.14",
+  "description": "谛听：注意力前台。只读各 Agent 的会话，只写 ~/谛听/。",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "engines": { "node": ">=24" },
+  "bin": { "diting": "bin/diting" },
+  "scripts": {
+    "start": "node src/cli.ts serve",
+    "test": "node --test test/*.test.ts",
+    "shell": "sh shell/build.sh",
+    "dist": "sh shell/dist.sh"
+  }
+}

@@ -1,0 +1,730 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>谛听 · 悬浮窗</title>
+<style>
+:root{
+  --tx:#1B1B19; --tx2:#5C5C57; --tx3:#8E8E88; --tx4:#C2C2BC;
+  --line:rgba(0,0,0,.08); --sunk:rgba(0,0,0,.045);
+  --acc:#5B5FD9; --acc-soft:#EEEFFC; --acc-ink:#4146B8;
+  --p0:#E5484D; --ok:#30A46C; --warn:#D9822B;
+  --ease:cubic-bezier(.2,.8,.2,1); --spring:cubic-bezier(.34,1.35,.5,1);
+  --mono:ui-monospace,"SF Mono",Menlo,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden}
+body{font:13px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",sans-serif;color:var(--tx);-webkit-font-smoothing:antialiased;user-select:none;
+  background:radial-gradient(1200px 700px at 78% 8%,#C9D3E6 0%,transparent 60%),radial-gradient(900px 700px at 10% 100%,#E7D9CC 0%,transparent 60%),linear-gradient(160deg,#DCDFE6,#CFD3DB 50%,#D8D2CC)}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+kbd{font:500 10px/1 var(--mono);color:var(--tx3);border:1px solid rgba(0,0,0,.12);border-bottom-width:2px;border-radius:4px;padding:2px 4px;background:rgba(255,255,255,.6)}
+
+/* ── 菜单栏 ── */
+.mbar{position:fixed;top:0;left:0;right:0;height:28px;display:flex;align-items:center;gap:18px;padding:0 14px;font-size:13px;background:rgba(246,246,248,.55);backdrop-filter:saturate(1.8) blur(24px);-webkit-backdrop-filter:saturate(1.8) blur(24px);z-index:50}
+.mbar .apple{width:14px;height:14px;border-radius:50%;background:#1B1B19;opacity:.85}
+.mbar b{font-weight:600}
+.mbar .r{margin-left:auto;display:flex;align-items:center;gap:14px;font-variant-numeric:tabular-nums}
+.mbar .r svg{width:15px;height:15px;stroke:#1B1B19;fill:none;stroke-width:1.6}
+.mi{display:flex;align-items:center;gap:5px;height:22px;padding:0 7px;border-radius:5px;font-weight:500;transition:background .12s}
+.mi:hover,.mi.open{background:rgba(0,0,0,.09)}
+.mi .ting{width:16px;height:16px;border-radius:4px;background:#1B1B19;color:#fff;font-size:10.5px;font-weight:600;display:grid;place-items:center}
+.mi.alert .ting{background:var(--p0)}
+.mi .mn{min-width:8px;display:inline-block;overflow:hidden;height:18px;line-height:18px;position:relative}
+
+/* 下拉 */
+.drop{position:fixed;top:32px;width:300px;background:rgba(248,248,250,.86);backdrop-filter:saturate(1.8) blur(30px);-webkit-backdrop-filter:saturate(1.8) blur(30px);border:.5px solid rgba(0,0,0,.14);border-radius:12px;box-shadow:0 22px 50px -12px rgba(0,0,0,.3);padding:6px;z-index:60;transform-origin:top center;transform:scale(.97) translateY(-4px);opacity:0;pointer-events:none;transition:.18s var(--ease)}
+.drop.open{transform:none;opacity:1;pointer-events:auto}
+.drop .hd{display:flex;justify-content:space-between;align-items:baseline;padding:6px 10px 8px}
+.drop .hd b{font-size:13.5px;font-weight:600}
+.drop .hd span{font-size:11.5px;color:var(--tx3)}
+.drop .row{display:grid;grid-template-columns:16px 1fr auto;gap:9px;align-items:center;padding:6px 10px;border-radius:6px;font-size:13px;cursor:default}
+.drop .row:hover{background:var(--acc);color:#fff}
+.drop .row:hover .pi rect{fill:rgba(255,255,255,.45)}.drop .row:hover .pi .f{fill:#fff}.drop .row:hover small{color:rgba(255,255,255,.8)}
+.drop .row span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.drop .row small{font-size:11.5px;color:var(--tx3);font-variant-numeric:tabular-nums}
+.drop hr{border:0;height:.5px;background:rgba(0,0,0,.12);margin:5px 10px}
+.drop .sum{display:flex;gap:14px;padding:4px 10px;font-size:12px;color:var(--tx2)}
+.drop .sum b{font-weight:600;color:var(--tx)}
+.drop .cmd{display:flex;justify-content:space-between;align-items:center;padding:5px 10px;border-radius:6px;font-size:13px;cursor:default}
+.drop .cmd:hover{background:var(--acc);color:#fff}
+.drop .cmd:hover kbd{color:#fff;border-color:rgba(255,255,255,.4);background:none}
+.drop .cmd .on{font-size:11.5px;color:var(--acc-ink)}
+.drop .cmd:hover .on{color:#fff}
+.cap-in{margin:2px 6px 6px;display:none}
+.cap-in.show{display:block;animation:fadeD .2s var(--ease)}
+.cap-in input{width:100%;font:13px -apple-system,"PingFang SC";padding:7px 10px;border-radius:7px;border:1px solid var(--acc);outline:0;box-shadow:0 0 0 3px rgba(91,95,217,.15);background:#fff}
+.cap-in p{font-size:11px;color:var(--tx3);padding:5px 2px 0}
+@keyframes fadeD{from{opacity:0;transform:translateY(-4px)}}
+
+/* ── 桌面上正在用的窗口 ── */
+.desk{position:fixed;top:28px;left:0;right:0;bottom:0}
+.win{position:absolute;left:5%;top:7%;width:min(760px,56%);height:74%;background:#FFFDF9;border-radius:12px;box-shadow:0 30px 70px -20px rgba(0,0,0,.35),0 0 0 .5px rgba(0,0,0,.15);overflow:hidden;display:flex;flex-direction:column}
+.win .tb{height:38px;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid #F0EDE6;font-size:12.5px;color:var(--tx3)}
+.win .tb i{width:12px;height:12px;border-radius:50%;background:#FF5F57}.win .tb i:nth-child(2){background:#FEBC2E}.win .tb i:nth-child(3){background:#28C840}
+.win .tb span{margin:0 auto;transform:translateX(-30px)}
+.win .tb .focus{position:absolute;right:14px;font-size:11px;color:var(--ok);display:flex;align-items:center;gap:5px}
+.win .tb .focus:before{content:"";width:6px;height:6px;border-radius:50%;background:var(--ok)}
+.win article{padding:36px 56px;font:16px/1.9 "Songti SC","PingFang SC",serif;color:#2B2A27;overflow:hidden}
+.win article h1{font:600 24px/1.4 "PingFang SC";margin-bottom:18px;letter-spacing:-.01em}
+.caret{display:inline-block;width:2px;height:1.1em;background:var(--acc);vertical-align:-3px;margin-left:1px;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+
+/* ── 悬浮窗 ── */
+.fw{position:absolute;z-index:40;touch-action:none}
+.fw.tr{top:12px;right:14px}.fw.tl{top:12px;left:14px}.fw.br{bottom:14px;right:14px}.fw.bl{bottom:14px;left:14px}
+.fw.snap{transition:transform .45s var(--spring)}
+.fw.drag{cursor:grabbing}
+.fw.drag .shell{box-shadow:0 30px 60px -12px rgba(0,0,0,.4),0 0 0 .5px rgba(0,0,0,.14);}
+.shell{position:relative;overflow:hidden;overflow:clip;width:12px;height:12px;border-radius:6px;
+  background:rgba(252,252,253,.8);backdrop-filter:saturate(1.8) blur(30px);-webkit-backdrop-filter:saturate(1.8) blur(30px);
+  box-shadow:0 18px 44px -14px rgba(0,0,0,.32),0 0 0 .5px rgba(0,0,0,.14),inset 0 .5px 0 rgba(255,255,255,.8);
+  transition:width .42s var(--spring),height .42s var(--spring),border-radius .42s var(--ease),background .4s,box-shadow .3s}
+.shell.alert{background:rgba(229,72,77,.94);box-shadow:0 18px 44px -14px rgba(229,72,77,.6),0 0 0 .5px rgba(160,30,35,.4)}
+.shell.dotm{background:transparent;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+.layer{position:absolute;opacity:0;pointer-events:none;filter:blur(4px);transition:opacity .22s,filter .25s}
+.layer.on{opacity:1;pointer-events:auto;filter:none;transition-delay:.08s}
+.fw.tr .layer,.fw.br .layer{right:0}.fw.tl .layer,.fw.bl .layer{left:0}
+.fw.tr .layer,.fw.tl .layer{top:0}.fw.br .layer,.fw.bl .layer{bottom:0}
+
+/* 绿点 */
+.L-dot{width:12px;height:12px;display:grid;place-items:center;cursor:pointer}
+.L-dot i{width:12px;height:12px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 2px rgba(255,255,255,.9),0 2px 8px rgba(0,0,0,.25)}
+.L-dot.wait i{background:var(--acc)}.L-dot.alert i{background:var(--p0);animation:breathe 2.4s ease-in-out infinite}
+
+/* 胶囊 */
+.L-cap{height:34px;display:flex;align-items:center;gap:9px;padding:0 14px 0 12px;white-space:nowrap;width:max-content;cursor:pointer}
+.sdot{width:8px;height:8px;border-radius:50%;background:var(--acc);flex:none;position:relative}
+.sdot.calm{background:var(--ok)}
+.sdot.alert{background:#fff;animation:breathe 2.4s ease-in-out infinite}
+.sdot.pause{background:var(--tx4)}
+@keyframes breathe{0%,100%{box-shadow:0 0 0 0 rgba(255,255,255,.7)}50%{box-shadow:0 0 0 5px rgba(255,255,255,0)}}
+.L-cap .n{font-weight:600;font-size:14px;font-variant-numeric:tabular-nums;display:inline-block;height:20px;line-height:20px;overflow:hidden;position:relative}
+.L-cap .t{color:var(--tx2);max-width:220px;overflow:hidden;text-overflow:ellipsis}
+.L-cap .sep{width:1px;height:12px;background:rgba(0,0,0,.12)}
+.shell.alert .L-cap{color:#fff}.shell.alert .L-cap .t{color:rgba(255,255,255,.88)}.shell.alert .L-cap .sep{background:rgba(255,255,255,.35)}
+.bump{animation:bump .5s var(--spring)}
+@keyframes bump{0%{transform:scale(1)}30%{transform:scale(1.06)}100%{transform:scale(1)}}
+
+/* 数字滚动 */
+.roll{display:block}
+.roll.out{position:absolute;left:0;top:0;animation:rOut .32s var(--ease) forwards}
+.roll.in{animation:rIn .32s var(--ease)}
+@keyframes rOut{to{transform:translateY(-100%);opacity:0}}
+@keyframes rIn{from{transform:translateY(100%);opacity:0}}
+
+/* 展开卡 */
+.L-card{width:340px}
+.c-head{display:flex;align-items:center;gap:8px;padding:12px 10px 4px 14px;cursor:grab}
+.c-head b{font-weight:600;font-size:13px;display:flex;align-items:center;gap:4px}
+.c-head .cn{display:inline-block;height:20px;line-height:20px;overflow:hidden;position:relative;font-variant-numeric:tabular-nums}
+.newchip{font-size:10.5px;font-weight:600;color:var(--acc-ink);background:var(--acc-soft);border-radius:99px;padding:1px 7px;opacity:0;transform:scale(.6);transition:.3s var(--spring)}
+.newchip.show{opacity:1;transform:none}
+.c-head .sp{flex:1}
+.ib{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;color:var(--tx3);transition:background .12s,color .12s}
+.ib:hover{background:var(--sunk);color:var(--tx)}
+.ib svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.7}
+.ib.on{color:var(--acc);background:var(--acc-soft)}
+.ib.on svg{fill:currentColor}
+.c-view{position:relative;overflow:hidden;overflow:clip}
+.c-body{padding:6px 14px 0}
+.c-body.in-l{animation:inL .34s var(--ease)}.c-body.in-r{animation:inR .34s var(--ease)}
+.c-body.out-l{position:absolute;left:0;right:0;top:0;animation:outL .26s var(--ease) forwards}
+.c-body.out-r{position:absolute;left:0;right:0;top:0;animation:outR .26s var(--ease) forwards}
+.c-body.out-done{position:absolute;left:0;right:0;top:0;animation:outDone .3s var(--ease) forwards}
+@keyframes inL{from{opacity:0;transform:translateX(28px)}}
+@keyframes inR{from{opacity:0;transform:translateX(-28px)}}
+@keyframes outL{to{opacity:0;transform:translateX(-28px)}}
+@keyframes outR{to{opacity:0;transform:translateX(28px)}}
+@keyframes outDone{to{opacity:0;transform:translateY(-10px) scale(.97)}}
+.meta{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--tx3);white-space:nowrap}
+.meta .src{display:inline-flex;align-items:center;gap:5px;color:var(--tx2)}
+.srcdot{width:13px;height:13px;border-radius:3.5px;display:inline-grid;place-items:center;font:600 8px/1 -apple-system;color:#fff}
+.meta .w{margin-left:auto;font-weight:500}
+.w-ask{color:var(--acc-ink)}.w-err{color:var(--p0)}.w-chk{color:#22804F}.w-cut{color:#B5541A}.w-info,.w-due{color:var(--tx2)}
+.pi{width:14px;height:14px;display:block}
+.pi rect{fill:var(--tx4)}.pi .f{fill:var(--tx2)}.pi.p0 .bg{fill:var(--p0)}
+.c-body h3{font-size:15.5px;line-height:1.4;font-weight:600;letter-spacing:-.01em;margin:8px 0 10px}
+.dec{background:#FFF8E1;border-radius:9px;padding:9px 11px;font-size:12.5px;line-height:1.6;color:#4A3F1C}
+.dec label{display:block;font-size:11px;font-weight:600;color:#A07A12;margin-bottom:2px}
+.dec p{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.c-act{display:flex;gap:6px;padding:12px 14px 0}
+.btn{height:32px;display:flex;align-items:center;justify-content:center;gap:6px;padding:0 11px;border-radius:8px;font-weight:500;font-size:12.5px;white-space:nowrap;background:var(--sunk);color:var(--tx);transition:background .12s,transform .12s var(--spring)}
+.btn:hover{background:rgba(0,0,0,.08)}
+.btn:active{transform:scale(.95)}
+.btn.pri{flex:1;background:var(--tx);color:#fff}
+.btn.pri:hover{background:#000}
+.btn svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.9}
+.btn .cv{width:10px;height:10px;transition:transform .25s var(--ease)}
+.btn.open{background:var(--acc-soft);color:var(--acc-ink)}
+.btn.open .cv{transform:rotate(180deg)}
+.snz{display:grid;grid-template-rows:0fr;transition:grid-template-rows .3s var(--ease)}
+.snz.open{grid-template-rows:1fr}
+.snz>div{overflow:hidden}
+.snz .chips{display:flex;flex-wrap:wrap;gap:6px;padding:10px 14px 0}
+.chip{font-size:12px;padding:5px 10px;border-radius:99px;background:rgba(255,255,255,.7);border:1px solid rgba(0,0,0,.09);transition:.15s var(--ease);opacity:0;transform:translateY(-4px)}
+.snz.open .chip{opacity:1;transform:none}
+.snz.open .chip:nth-child(2){transition-delay:.03s}.snz.open .chip:nth-child(3){transition-delay:.06s}.snz.open .chip:nth-child(4){transition-delay:.09s}.snz.open .chip:nth-child(5){transition-delay:.12s}
+.chip:hover{border-color:var(--acc);color:var(--acc-ink)}
+.chip.def{border-color:rgba(91,95,217,.45);color:var(--acc-ink)}
+.chip small{color:var(--tx3);margin-left:4px;font-size:11px}
+.c-pager{display:flex;align-items:center;gap:4px;padding:10px 8px 0 8px;font-size:11.5px;color:var(--tx3)}
+.c-pager .pn{font-variant-numeric:tabular-nums;min-width:34px;text-align:center}
+.c-pager .nx{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;cursor:pointer;padding-left:4px}
+.c-pager .nx:hover{color:var(--tx)}
+.c-pager .ib{width:22px;height:22px}
+.c-foot{margin-top:10px;border-top:.5px solid var(--line);display:flex;align-items:center;gap:10px;padding:9px 14px 11px;font-size:11.5px;color:var(--tx2);position:relative}
+.c-foot .g{display:flex;align-items:center;gap:6px}
+.pulse{width:6px;height:6px;border-radius:50%;background:var(--ok);position:relative}
+.pulse:after{content:"";position:absolute;inset:-4px;border-radius:50%;border:1.5px solid var(--ok);animation:pulse 2s var(--ease) infinite}
+.pulse.amber{background:var(--warn)}.pulse.amber:after{border-color:var(--warn)}
+@keyframes pulse{0%{transform:scale(.4);opacity:.9}100%{transform:scale(1.5);opacity:0}}
+.c-foot a{margin-left:auto;color:var(--tx3);display:flex;gap:5px;align-items:center;cursor:pointer}
+.c-foot a:hover{color:var(--tx)}
+.undo{position:absolute;inset:5px 8px;border-radius:8px;background:#1F1F1D;color:#EDEDEA;display:flex;align-items:center;gap:8px;padding:0 10px;font-size:12px;transform:translateY(120%);opacity:0;transition:.3s var(--spring)}
+.undo.show{transform:none;opacity:1}
+.undo svg{width:13px;height:13px;stroke:#7EE2A8;fill:none;stroke-width:2}
+.undo button{margin-left:auto;color:#A8ABFF;font-weight:500}
+.autoline{position:absolute;left:0;bottom:0;height:2px;background:var(--acc);opacity:.5;width:0}
+.autoline.run{animation:auto 5s linear forwards}
+@keyframes auto{from{width:100%}to{width:0}}
+/* 处理完 */
+.alldone{padding:22px 14px 18px;text-align:center}
+.alldone .ring{width:44px;height:44px;margin:0 auto 10px;border-radius:50%;background:#E6F6EE;display:grid;place-items:center;animation:pop .45s var(--spring)}
+.alldone svg{width:22px;height:22px;stroke:var(--ok);fill:none;stroke-width:2.4;stroke-dasharray:30;stroke-dashoffset:30;animation:draw .4s .15s var(--ease) forwards}
+.alldone b{font-size:15px;font-weight:600;display:block}
+.alldone span{font-size:12px;color:var(--tx3)}
+@keyframes pop{from{transform:scale(.4)}}
+@keyframes draw{to{stroke-dashoffset:0}}
+
+/* 叠层：后面还有几件 */
+.stack{position:absolute;left:10px;right:10px;height:10px;border-radius:0 0 12px 12px;background:rgba(252,252,253,.55);box-shadow:0 0 0 .5px rgba(0,0,0,.1);transition:opacity .3s,transform .35s var(--spring);opacity:0;pointer-events:none}
+.stack.s2{left:20px;right:20px;background:rgba(252,252,253,.35)}
+.fw.tr .stack,.fw.tl .stack{bottom:-6px;z-index:-1}.fw.tr .stack.s2,.fw.tl .stack.s2{bottom:-11px;z-index:-2}
+.fw.br .stack,.fw.bl .stack{top:-6px;border-radius:12px 12px 0 0;z-index:-1}.fw.br .stack.s2,.fw.bl .stack.s2{top:-11px;z-index:-2}
+.fw.card .stack.show{opacity:1;pointer-events:auto;cursor:pointer}
+.fw.card .stack.flick{transform:translateY(-4px)}
+/* 鼠标进来时叠层微微张开，暗示「可以点开」 */
+.fw.tr.card:hover .stack.show,.fw.tl.card:hover .stack.show{transform:translateY(3px)}
+.fw.tr.card:hover .stack.s2.show,.fw.tl.card:hover .stack.s2.show{transform:translateY(7px)}
+.fw.br.card:hover .stack.show,.fw.bl.card:hover .stack.show{transform:translateY(-3px)}
+.fw.br.card:hover .stack.s2.show,.fw.bl.card:hover .stack.s2.show{transform:translateY(-7px)}
+.fw.card .stack.show:hover{background:rgba(252,252,253,.85)}
+.fw.listing .stack.show{opacity:0;pointer-events:none}
+
+/* ── 摊开全部 ── */
+.fghost{position:absolute;margin:0!important;pointer-events:none}
+.ghost{position:absolute;left:0;right:0;padding:4px 6px 2px;overflow:hidden;pointer-events:none}
+.fw.morph .shell{transition:width .44s cubic-bezier(.22,.9,.24,1),height .44s cubic-bezier(.22,.9,.24,1),border-radius .44s var(--ease)}
+.L-card.listing .c-view,.L-card.listing .c-act,.L-card.listing .snz,.L-card.listing .c-pager{display:none}
+.L-card:not(.listing) .c-list,.L-card:not(.listing) .l-hint{display:none}
+.c-list{--ft:0px;--fb:0px;max-height:min(300px,calc(100vh - 250px));overflow-y:auto;overscroll-behavior:contain;padding:4px 6px 2px;
+  -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 var(--ft),#000 calc(100% - var(--fb)),transparent 100%);mask-image:linear-gradient(to bottom,transparent 0,#000 var(--ft),#000 calc(100% - var(--fb)),transparent 100%)}
+.c-list.ft{--ft:18px}.c-list.fb{--fb:22px}
+.c-list::-webkit-scrollbar{width:6px}.c-list::-webkit-scrollbar-thumb{background:rgba(0,0,0,.14);border-radius:3px}
+.lrow{position:relative;display:grid;grid-template-columns:16px 1fr auto;gap:2px 9px;align-items:center;padding:8px 8px 8px 9px;border-radius:10px;cursor:pointer;overflow:hidden;
+  transition:background .12s,height .26s var(--ease),padding .26s var(--ease),opacity .2s,transform .26s var(--ease)}
+.lrow+.lrow{margin-top:1px}
+.lrow:hover{background:var(--sunk)}
+.lrow.cur{background:rgba(91,95,217,.075)}
+.lrow.cur:before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:2.5px;border-radius:2px;background:var(--acc)}
+.lrow .pi{grid-row:1/3;align-self:start;margin-top:2px}
+.lrow .lt{font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.lrow .lm{grid-column:2;display:flex;align-items:center;gap:5px;font-size:11.5px;color:var(--tx3);white-space:nowrap;min-width:0}
+.lrow .lm .srcdot{width:12px;height:12px;font-size:7.5px}
+.lrow .lm .w{font-weight:500}
+.lrow .qa{grid-column:3;grid-row:1/3;display:flex;gap:2px;opacity:0;transform:translateX(6px);transition:.15s var(--ease)}
+.lrow:hover .qa{opacity:1;transform:none}
+.qb{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;color:var(--tx3);background:rgba(255,255,255,.7);box-shadow:0 0 0 .5px rgba(0,0,0,.1)}
+.qb:hover{color:var(--tx);background:#fff}
+.qb.ok:hover{color:var(--ok)}
+.qb svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.9}
+/* 从叠层里滑出来 */
+.lrow.fan{animation:fan .46s var(--spring) both;animation-delay:calc(var(--i) * 32ms)}
+@keyframes fan{from{opacity:0;transform:translateY(calc(var(--i) * -16px - 6px)) scale(.95)}}
+.lrow.flash{animation:flash 1.4s var(--ease)}
+@keyframes flash{0%{background:rgba(91,95,217,.22);transform:translateY(-6px);opacity:0}25%{transform:none;opacity:1}100%{background:transparent}}
+.lrow.fold{opacity:0;transform:scale(.96)}
+.lrow.gone{opacity:0;transform:translateX(26px);height:0!important;padding-top:0;padding-bottom:0;margin:0}
+.l-hint{padding:8px 15px 0;font-size:11px;color:var(--tx3);display:flex;gap:10px}
+.l-hint kbd{font-size:9.5px;padding:1px 4px}
+.c-pager .pn{border-radius:5px;padding:2px 0;cursor:pointer;transition:background .12s,color .12s}
+.c-pager .pn:hover{background:var(--sunk);color:var(--tx)}
+.c-body.in-f{animation:inF .3s var(--ease)}
+@keyframes inF{from{opacity:0;transform:scale(.98)}}
+
+/* ── 演示面板 ── */
+.demo{position:fixed;left:50%;transform:translateX(-50%);bottom:16px;width:300px;background:rgba(28,28,26,.82);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);color:#EDEDEA;border-radius:14px;padding:14px;z-index:30;box-shadow:0 20px 40px -12px rgba(0,0,0,.4)}
+.demo h4{font-size:11px;font-weight:600;color:rgba(255,255,255,.5);letter-spacing:.04em;margin-bottom:8px;display:flex;justify-content:space-between}
+.demo .now{font-size:13px;line-height:1.55;min-height:40px;margin-bottom:12px}
+.demo .now b{color:#A8ABFF;font-weight:600}
+.demo .bs{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.demo .bs button{font-size:12px;padding:7px 8px;border-radius:7px;background:rgba(255,255,255,.08);text-align:left;transition:background .12s}
+.demo .bs button:hover{background:rgba(255,255,255,.16)}
+.demo .bs button.on{background:rgba(168,171,255,.25);color:#D6D7FF}
+.demo .bs button:last-child:nth-child(odd){grid-column:span 2}
+.demo .tip{font-size:11px;color:rgba(255,255,255,.45);margin-top:10px;line-height:1.5}
+</style>
+</head>
+<body>
+
+<!-- 菜单栏 -->
+<div class="mbar">
+  <i class="apple"></i><b>写作</b><span>文件</span><span>编辑</span><span>显示</span><span>窗口</span>
+  <div class="r">
+    <button class="mi" id="mi"><i class="ting">听</i><span class="mn" id="mn"><span class="roll in">6</span></span></button>
+    <svg viewBox="0 0 16 16"><path d="M2 6.5a8.5 8.5 0 0 1 12 0M4.2 8.8a5.3 5.3 0 0 1 7.6 0M6.4 11a2.2 2.2 0 0 1 3.2 0"/></svg>
+    <svg viewBox="0 0 20 16"><rect x="1" y="4" width="16" height="8" rx="2.2"/><rect x="3" y="6" width="10" height="4" rx="1" fill="#1B1B19"/><path d="M18.5 7v2"/></svg>
+    <span id="clock"></span>
+  </div>
+</div>
+
+<div class="drop" id="drop"></div>
+
+<div class="desk" id="desk">
+  <div class="win">
+    <div class="tb"><i></i><i></i><i></i><span>Agent 让开始变便宜.md</span><em class="focus">你在打字——悬浮窗不会抢走焦点</em></div>
+    <article><h1>Agent 让开始变便宜</h1><p id="typing"></p></article>
+  </div>
+
+  <div class="fw tr" id="fw">
+    <div class="shell" id="shell">
+      <div class="layer L-dot" id="Ldot"><i></i></div>
+      <div class="layer L-cap" id="Lcap"></div>
+      <div class="layer L-card" id="Lcard"></div>
+    </div>
+    <i class="stack" id="st1"></i><i class="stack s2" id="st2"></i>
+  </div>
+</div>
+
+<div class="demo">
+  <h4><span>演示</span><span>真实的悬浮窗不会有这块</span></h4>
+  <div class="now" id="now"></div>
+  <div class="bs">
+    <button data-d="new">来一件新的</button>
+    <button data-d="p0">P0 卡住了</button>
+    <button data-d="clear">一口气处理完</button>
+    <button data-d="focus" id="dFocus">专注模式（只留点）</button>
+    <button data-d="reset">重来</button>
+    <button data-d="corner">换到左下角</button>
+    <button data-d="list">摊开全部</button>
+  </div>
+  <div class="tip">展开后点卡片下面的叠层、点「3 / 6」，或在卡片上滚一下滚轮，都会摊开全部。悬浮窗可以拖，松手吸到最近的角。</div>
+</div>
+
+<script>
+const $=s=>document.querySelector(s);
+const SRC={'Claude Code':['#D97757','C'],'Codex':['#111','X'],'Antigravity':['#4F7BF7','A'],'待办':['#8E8E88','✓'],'微信建议':['#2BAE66','微']};
+const WHY={ask:'在问你',chk:'等验收',err:'出错停下',cut:'被打断',info:'告诉你一声',due:'今天到期'};
+const PN={0:'紧急',1:'高',2:'中',3:'低'};
+const BASE=[
+ {id:1,p:1,proj:'谛听',src:'Claude Code',why:'ask',ago:'4 分钟',agent:1,title:'归档判断用哪种办法？',dec:'A 只看归档标记，B 再加上「30 天没动也算」。选一个它才能往下做。'},
+ {id:2,p:1,proj:'白泽',src:'Codex',why:'chk',ago:'18 分钟',agent:1,title:'排期页拖拽改日期，等你验收',dec:'拖两条到下周，刷新后看日期还在不在；拖到排满的那天应该提示冲突。'},
+ {id:3,p:1,proj:'点亮看板',src:'Claude Code',why:'err',ago:'41 分钟',agent:1,title:'跑迁移时数据库被锁住了',dec:'先关掉占着库的进程再重跑，还是改成在快照上跑？'},
+ {id:4,p:2,proj:'写作',src:'待办',why:'due',ago:'今天',agent:0,title:'《Agent 让开始变便宜》写完第二节',dec:'周四前要发给编辑，今天至少把第二节写完。'},
+ {id:5,p:2,proj:'人情往来',src:'微信建议',why:'info',ago:'1 小时',agent:0,title:'回老王：下周三能不能聊',dec:'老王问下周三下午有没有空，想聊白泽的合作。'},
+ {id:6,p:3,proj:'个人网站',src:'Antigravity',why:'cut',ago:'3 小时',agent:1,title:'深色主题改到一半，被你打断了',dec:'代码块配色还没改完。要不要接着做？'}
+];
+const POOL=[
+ {p:2,proj:'白泽',src:'Codex',why:'info',ago:'刚刚',agent:1,title:'平台版改写好了，三个平台各一版',dec:'只是告诉你一声，有空再看。'},
+ {p:1,proj:'个人网站',src:'Claude Code',why:'chk',ago:'刚刚',agent:1,title:'RSS 输出做好了，等你验收',dec:'用阅读器订阅一下，看标题和摘要对不对。'}
+];
+const P0NEW={p:0,proj:'谛听',src:'Claude Code',why:'err',ago:'刚刚',agent:1,title:'读取器重构：3 个测试没过',dec:'Codex 会话文件的新格式解析失败，它停下等你看要不要先回退。'};
+
+let items, cur, mode, pinned, focusMode, paused, hist, nid=100, poolI=0, autoT=null, quietT=null, snzOpen=false, listOpen=false, wheelAcc=0, wheelHold=0;
+
+/* ── 工具 ── */
+function pIcon(p){
+  if(p===0) return `<svg class="pi p0" viewBox="0 0 16 16"><rect class="bg" x="1" y="1" width="14" height="14" rx="4"/><rect x="7.1" y="4" width="1.8" height="5.2" rx=".9" fill="#fff"/><rect x="7.1" y="10.4" width="1.8" height="1.8" rx=".9" fill="#fff"/></svg>`;
+  const n={1:3,2:2,3:1}[p];
+  return `<svg class="pi" viewBox="0 0 16 16">${[0,1,2].map(i=>`<rect class="${i<n?'f':''}" x="${2+i*4.5}" y="${11-i*3.5}" width="3" height="${3+i*3.5}" rx="1"/>`).join('')}</svg>`;
+}
+function rollTo(el,n){
+  const old=el.dataset.n; el.dataset.n=n;
+  if(old===undefined||old==String(n)){ el.innerHTML=`<span class="roll">${n}</span>`; return; }
+  el.innerHTML=`<span class="roll out">${old}</span><span class="roll in">${n}</span>`;
+}
+const status=()=> !items.length?'calm': items.some(i=>i.p===0)?'alert':'wait';
+
+/* ── 形态切换 ── */
+const shell=$('#shell'), fw=$('#fw');
+function setMode(m){
+  mode=m;
+  fw.classList.toggle('card',m==='card');
+  ['dot','cap','card'].forEach(k=>$('#L'+k).classList.toggle('on',k===m));
+  shell.classList.toggle('dotm',m==='dot');
+  shell.classList.toggle('alert',m==='cap'&&status()==='alert'&&!(paused&&false));
+  size();
+  if(m!=='card'){ snzOpen=false; stopAuto(); if(listOpen){ listOpen=false; $('#Lcard').classList.remove('listing'); fw.classList.remove('listing'); renderCard(); } }
+  updateStack(); narrate();
+}
+function size(){
+  if(mode==='dot'){ shell.style.width='12px'; shell.style.height='12px'; shell.style.borderRadius='6px'; }
+  if(mode==='cap'){ const L=$('#Lcap'); shell.style.width=Math.ceil(parseFloat(getComputedStyle(L).width))+'px'; shell.style.height='34px'; shell.style.borderRadius='17px'; }
+  if(mode==='card'){ const L=$('#Lcard'); shell.style.width='340px'; shell.style.height=L.offsetHeight+'px'; shell.style.borderRadius='16px'; }
+}
+new ResizeObserver(()=>{ if(mode==='card') size(); }).observe($('#Lcard'));
+
+/* ── 胶囊 ── */
+function renderCap(){
+  const s=status(), L=$('#Lcap');
+  let h;
+  if(!items.length) h=`<i class="sdot calm"></i><span class="t" style="color:var(--tx2)">没事在等你</span>`;
+  else if(paused && s!=='alert') h=`<i class="sdot pause"></i><span class="t">已暂停 · 只留 P0 · 到 ${pauseUntil()}</span><span class="sep"></span><span class="n" style="color:var(--tx3)">${items.length}</span>`;
+  else if(s==='alert'){ const p=items.find(i=>i.p===0); h=`<i class="sdot alert"></i><b style="font-weight:600">P0 卡住了</b><span class="sep"></span><span class="t">${p.title}</span>`; }
+  else h=`<i class="sdot"></i><span class="n" id="capN"></span><span class="sep"></span><span class="t">${items[0].title}</span>`;
+  L.innerHTML=h;
+  const n=$('#capN'); if(n){ n.dataset.n=L._n; rollTo(n,items.length); } L._n=items.length;
+  shell.classList.toggle('alert',mode==='cap'&&s==='alert');
+  $('#Ldot').className='layer L-dot '+(s==='calm'?'':s)+(mode==='dot'?' on':'');
+  if(mode==='cap') size();
+}
+
+/* ── 展开卡 ── */
+function renderCard(dir,lopt){
+  const L=$('#Lcard'); const it=items[cur];
+  if(!L.querySelector('.c-head')) L.innerHTML=`
+    <div class="c-head" data-drag><i class="sdot" id="hDot"></i><b id="hT"><span class="cn" id="cN"></span><span id="hW">件在等你</span></b><span class="newchip" id="newchip">+1 新到</span><span class="sp"></span>
+      <button class="ib" id="listB" title="摊开全部"></button>
+      <button class="ib" id="pinB" title="钉住：不会自动收起"><svg viewBox="0 0 16 16"><path d="M10 2l4 4-2.5 1.2L9 10.7l.6 2.8-1.1 1.1-3-3L3 14l-.9-.9 2.4-2.6-3-3 1.1-1.1 2.8.6L8.8 4.5z"/></svg></button>
+      <button class="ib" id="minB" title="收起"><svg viewBox="0 0 16 16"><path d="M4 10l4-4 4 4"/></svg></button></div>
+    <div class="c-view" id="cView"></div>
+    <div class="c-list" id="cList"></div>
+    <div class="l-hint"><span>点一件展开</span><span>停在一行上可直接处理</span><span style="margin-left:auto"><kbd>esc</kbd> 收回</span></div>
+    <div class="c-act" id="cAct"></div>
+    <div class="snz" id="snz"><div><div class="chips">
+      <button class="chip" data-s="30 分钟后">30 分钟</button><button class="chip def" data-s="16:12" title="默认">2 小时</button><button class="chip" data-s="今晚 21:00">今晚</button><button class="chip" data-s="明天 09:00">明天</button><button class="chip" data-s="下周一">下周一</button></div></div></div>
+    <div class="c-pager" id="cPager"></div>
+    <div class="c-foot"><span class="g"><i class="pulse"></i>在跑 2</span><span class="g"><i class="pulse amber"></i>1 个可能在等授权</span><a id="openMain">打开主窗口 <kbd>⌘O</kbd></a>
+      <div class="undo" id="undo"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg><span id="undoT"></span><button id="undoB">撤销</button></div><i class="autoline" id="autoline"></i></div>`;
+  const s=status();
+  $('#hDot').className='sdot '+(s==='alert'?'':s==='calm'?'calm':'');
+  if(s==='alert') $('#hDot').style.background='var(--p0)'; else $('#hDot').style.background='';
+  if(items.length){ $('#cN').style.display=''; $('#hW').textContent='件在等你'; rollTo($('#cN'),items.length); } else { $('#cN').style.display='none'; $('#hW').textContent='没事在等你'; }
+  $('#pinB').classList.toggle('on',pinned);
+  if(!items.length) listOpen=false;
+  L.classList.toggle('listing',listOpen); fw.classList.toggle('listing',listOpen&&mode==='card');
+  $('#listB').innerHTML= listOpen
+    ? '<svg viewBox="0 0 16 16"><rect x="3" y="4" width="10" height="6" rx="1.5"/><path d="M4.5 12.5h7"/></svg>'
+    : '<svg viewBox="0 0 16 16"><path d="M3 4h10M3 8h10M3 12h10"/></svg>';
+  $('#listB').title= listOpen?'收回成一张':'摊开全部';
+  $('#listB').style.display= items.length>1||listOpen?'':'none';
+  if(listOpen){ renderList(lopt||{}); updateStack(); return; }
+  const view=$('#cView');
+  // 内容
+  const old=view.querySelector('.c-body:not([class*="out-"])');
+  let body;
+  if(!it){
+    body=`<div class="c-body alldone"><div class="ring"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div><b>都处理完了</b><span>两个会话还在跑，有动静再叫你</span></div>`;
+  } else {
+    const sc=SRC[it.src];
+    body=`<div class="c-body"><div class="meta">${pIcon(it.p)}<span>${PN[it.p]}</span><span>·</span><span class="src"><i class="srcdot" style="background:${sc[0]}">${sc[1]}</i>${it.src}</span><span>·</span><span>${it.proj}</span><span class="w w-${it.why}">${WHY[it.why]} · ${it.ago}</span></div>
+      <h3>${it.title}</h3><div class="dec"><label>要你定</label><p>${it.dec}</p></div></div>`;
+  }
+  const tmp=document.createElement('div'); tmp.innerHTML=body; const nb=tmp.firstElementChild;
+  if(dir==='f'||dir==='m'){ old?.remove(); if(dir==='f') nb.classList.add('in-f'); }
+  else if(old && dir){ old.classList.add(dir==='done'?'out-done':dir>0?'out-l':'out-r'); setTimeout(()=>old.remove(),300); nb.classList.add(dir==='done'||dir>0?'in-l':'in-r'); }
+  else if(old) old.remove();
+  view.appendChild(nb);
+  // 动作 / 翻页
+  $('#cAct').style.display=it?'':'none'; $('#cPager').style.display=it&&items.length>1?'':'none';
+  if(it){
+    $('#cAct').innerHTML=`<button class="btn pri" data-a="go"><svg viewBox="0 0 16 16"><path d="M6 3h7v7M13 3L5 11"/></svg>${it.agent?'去对话':'打开'}</button>
+      <button class="btn" data-a="done"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg>看过了</button>
+      <button class="btn${snzOpen?' open':''}" data-a="snz">稍后<svg class="cv" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></svg></button>`;
+    const nx=items[(cur+1)%items.length];
+    $('#cPager').innerHTML=`<button class="ib" data-a="prev"><svg viewBox="0 0 16 16"><path d="M10 4L6 8l4 4"/></svg></button><span class="pn" data-a="list" title="摊开全部">${cur+1} / ${items.length}</span><button class="ib" data-a="next"><svg viewBox="0 0 16 16"><path d="M6 4l4 4-4 4"/></svg></button><span class="nx" data-a="next">下一件：${nx.title}</span>`;
+  }
+  $('#snz').classList.toggle('open',snzOpen&&!!it);
+  updateStack();
+}
+/* ── 摊开全部：一件两行，点一件变回大卡片 ── */
+function renderList(o){
+  const box=$('#cList'), keep=box.scrollTop;
+  box.innerHTML=items.map((it,i)=>{ const sc=SRC[it.src];
+    return `<div class="lrow${i===cur?' cur':''}${o.fan?' fan':''}${o.flash===i?' flash':''}" data-i="${i}" style="--i:${Math.min(i,8)}">
+      ${pIcon(it.p)}<span class="lt">${it.title}</span>
+      <span class="lm"><i class="srcdot" style="background:${sc[0]}">${sc[1]}</i>${it.proj}<span>·</span><span class="w w-${it.why}">${WHY[it.why]}</span><span>·</span>${it.ago}</span>
+      <span class="qa"><button class="qb ok" data-q="done" title="看过了"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg></button><button class="qb" data-q="snz" title="稍后 2 小时"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3.2l2 1.3"/></svg></button></span></div>`; }).join('');
+  if(o.fan||o.center){ const r=box.querySelector('.cur'); box.scrollTop=r?Math.max(0,r.offsetTop-box.clientHeight/2+r.offsetHeight/2):0; }
+  else box.scrollTop=keep;
+  if(o.flash!=null){ const r=box.querySelector('.flash'); if(r && (r.offsetTop<box.scrollTop||r.offsetTop>box.scrollTop+box.clientHeight-40)) box.scrollTo({top:r.offsetTop-8,behavior:'smooth'}); }
+  fades();
+}
+function fades(){ const b=$('#cList'); if(!b) return; b.classList.toggle('ft',b.scrollTop>2); b.classList.toggle('fb',b.scrollTop+b.clientHeight<b.scrollHeight-2); }
+/* 摊开：大卡片原地缩成它那一行，其它行在周围浮现，外框、头、底栏连续移动（收回的反向） */
+function openList(){
+  if(mode!=='card'||listOpen||items.length<2) return;
+  wheelAcc=0; touch();
+  const L=$('#Lcard'), R=el=>el&&el.getBoundingClientRect(), LR=R(L);
+  const before={h3:R(L.querySelector('.c-body h3')), meta:R(L.querySelector('.c-body .meta')), head:R(L.querySelector('.c-head')), foot:R(L.querySelector('.c-foot'))};
+  // 要你定、按钮、翻页做成残影，原位淡出
+  const ghosts=[];
+  ['.c-body .dec','#cAct','#snz','#cPager'].forEach(q=>{ const el=L.querySelector(q); if(!el||el.style.display==='none'||!el.offsetHeight) return;
+    const r=R(el), g=el.cloneNode(true); g.removeAttribute('id'); g.classList.add('fghost');
+    Object.assign(g.style,{left:(r.left-LR.left)+'px',top:(r.top-LR.top)+'px',width:r.width+'px'}); ghosts.push(g); });
+  fw.classList.add('morph'); listOpen=true; snzOpen=false;
+  renderCard(undefined,{center:true});
+  ghosts.forEach(g=>{ L.appendChild(g); g.animate([{opacity:1},{opacity:0,transform:'translateY(6px)'}],{duration:200,easing:'ease-out',fill:'forwards'}); });
+  const row=$(`#cList .lrow[data-i="${cur}"]`);
+  const after={lt:R(row?.querySelector('.lt')), lm:R(row?.querySelector('.lm')), head:R(L.querySelector('.c-head')), foot:R(L.querySelector('.c-foot'))};
+  const mv=(el,a,b,scale)=>{ if(!el||!a||!b) return; el.style.transformOrigin='0 0';
+    el.animate([{transform:`translate(${a.left-b.left}px,${a.top-b.top}px)${scale?` scale(${scale})`:''}`},{transform:'none'}],MORPH); };
+  mv(row?.querySelector('.lt'), before.h3, after.lt, 15.5/13);   // 标题：大字原地缩成行标题
+  mv(row?.querySelector('.lm'), before.meta, after.lm);           // 来源行：从上面挪到第二行
+  mv(L.querySelector('.c-head'), before.head, after.head);
+  mv(L.querySelector('.c-foot'), before.foot, after.foot);
+  row?.querySelectorAll('.pi').forEach(el=>el.animate([{opacity:0},{opacity:1}],{...MORPH,duration:300,delay:80}));
+  row?.animate([{backgroundColor:'rgba(91,95,217,0)'},{backgroundColor:'rgba(91,95,217,.075)'}],{...MORPH,duration:360});
+  // 其它行：离当前行越远出现得越晚，从当前行方向轻轻滑开
+  document.querySelectorAll('#cList .lrow').forEach(r=>{ const i=+r.dataset.i; if(i===cur) return; const d=Math.abs(i-cur), dir=i<cur?1:-1;
+    r.animate([{opacity:0,transform:`translateY(${dir*Math.min(d,4)*5}px)`},{opacity:1,transform:'none'}],{...MORPH,duration:420,delay:60+Math.min(d,6)*28}); });
+  const hint=L.querySelector('.l-hint'); hint?.animate([{opacity:0},{opacity:1}],{...MORPH,duration:300,delay:160});
+  setTimeout(()=>{ ghosts.forEach(g=>g.remove()); fw.classList.remove('morph'); },460);
+  narrate();
+}
+/* 收回：点中的那一行原地长成大卡片，其它行淡出，外框、头、底栏一起连续移动（FLIP） */
+const MORPH={duration:440,easing:'cubic-bezier(.22,.9,.24,1)',fill:'backwards'};
+function closeList(i){
+  if(!listOpen) return;
+  if(i!=null) cur=i;
+  wheelHold=Date.now()+700; wheelAcc=0;
+  const L=$('#Lcard'), list=$('#cList');
+  const row=list.querySelector(`.lrow[data-i="${cur}"]`);
+  const R=el=>el&&el.getBoundingClientRect();
+  const before={lt:R(row?.querySelector('.lt')), lm:R(row?.querySelector('.lm')), pi:R(row?.querySelector('.pi')), head:R(L.querySelector('.c-head')), foot:R(L.querySelector('.c-foot'))};
+  // 其它行做成残影，原位淡出
+  const ghost=document.createElement('div'); ghost.className='ghost';
+  ghost.style.top=list.offsetTop+'px'; ghost.style.height=list.clientHeight+'px';
+  const inner=document.createElement('div'); inner.style.marginTop=(-list.scrollTop)+'px';
+  list.querySelectorAll('.lrow').forEach(r=>{ const c=r.cloneNode(true); c.classList.remove('fan','flash','cur'); if(+r.dataset.i===cur) c.style.visibility='hidden'; inner.appendChild(c); });
+  ghost.appendChild(inner);
+  // 换成大卡片
+  fw.classList.add('morph'); listOpen=false;
+  renderCard('m'); L.appendChild(ghost);
+  const after={h3:R(L.querySelector('.c-body h3')), meta:R(L.querySelector('.c-body .meta')), head:R(L.querySelector('.c-head')), foot:R(L.querySelector('.c-foot'))};
+  const mv=(el,a,b,scale)=>{ if(!el||!a||!b) return; el.style.transformOrigin='0 0';
+    el.animate([{transform:`translate(${a.left-b.left}px,${a.top-b.top}px)${scale?` scale(${scale})`:''}`},{transform:'none'}],MORPH); };
+  mv(L.querySelector('.c-body h3'), before.lt, after.h3, 13/15.5);         // 标题：小字原地长大
+  mv(L.querySelector('.c-body .meta'), before.lm, after.meta);              // 来源行：从第二行挪到上面
+  mv(L.querySelector('.c-head'), before.head, after.head);                   // 头（贴底角时会动）
+  mv(L.querySelector('.c-foot'), before.foot, after.foot);                   // 底栏跟着外框底边走
+  [['.c-body .dec',60],['#cAct',100],['#cPager',140]].forEach(([q,d])=>{ const el=L.querySelector(q); if(el&&el.style.display!=='none')
+    el.animate([{opacity:0,transform:'translateY(8px)'},{opacity:1,transform:'none'}],{...MORPH,duration:360,delay:d}); });
+  inner.animate([{opacity:1,transform:'none'},{opacity:0,transform:'translateY(-6px)'}],{duration:220,easing:'ease-out',fill:'forwards'});
+  setTimeout(()=>{ ghost.remove(); fw.classList.remove('morph'); },460);
+  narrate();
+}
+const later2h=()=>{ const t=new Date(Date.now()+7200e3); return t.getHours()+':'+String(t.getMinutes()).padStart(2,'0'); };
+function listResolve(i,label){
+  const row=$(`#cList .lrow[data-i="${i}"]`); if(!row||row.classList.contains('gone')) return;
+  row.style.height=row.offsetHeight+'px'; void row.offsetWidth; row.classList.add('gone');
+  setTimeout(()=>{
+    const it=items[i]; hist.push({it,idx:i});
+    items.splice(i,1); if(cur>i) cur--; if(cur>=items.length) cur=0;
+    if(items.length<2) listOpen=false;
+    renderCard(listOpen?undefined:'f'); renderCap(); syncMenu(); showUndo(label,true); narrate();
+    if(!items.length) setTimeout(()=>{ if(!items.length && mode==='card' && !pinned){ setMode('cap'); scheduleQuiet(); } },1800);
+  },260);
+}
+
+function updateStack(){
+  const left=items.length-1;
+  $('#st1').classList.toggle('show',mode==='card'&&left>=1);
+  $('#st2').classList.toggle('show',mode==='card'&&left>=2);
+}
+function flickStack(){ ['#st1','#st2'].forEach(s=>{ $(s).classList.add('flick'); setTimeout(()=>$(s).classList.remove('flick'),180); }); }
+
+/* ── 动作 ── */
+function act(a){
+  const it=items[cur];
+  if(a==='prev'&&items.length>1){ cur=(cur-1+items.length)%items.length; snzOpen=false; renderCard(-1); }
+  if(a==='next'&&items.length>1){ cur=(cur+1)%items.length; snzOpen=false; renderCard(1); }
+  if(a==='go'){ showUndo(`正在打开 ${it.src} · ${it.proj}…`,false); }
+  if(a==='done') resolve('看过了');
+  if(a==='snz'){ snzOpen=!snzOpen; renderCard(); }
+  if(a==='list') openList();
+  touch();
+}
+function resolve(label){
+  const it=items[cur]; hist.push({it,idx:cur});
+  items.splice(cur,1); if(cur>=items.length) cur=0;
+  snzOpen=false; flickStack();
+  renderCard('done'); renderCap(); syncMenu();
+  showUndo(label,true);
+  if(!items.length) setTimeout(()=>{ if(!items.length && mode==='card' && !pinned){ setMode('cap'); scheduleQuiet(); } },1800);
+}
+function undo(){
+  const h=hist.pop(); if(!h) return;
+  clearTimeout(quietT);
+  items.splice(h.idx,0,h.it); cur=h.idx;
+  if(mode!=='card') setMode('card');
+  renderCard(-1,{flash:h.idx}); renderCap(); syncMenu(); hideUndo();
+}
+let undoT;
+function showUndo(t,can){
+  $('#undoT').textContent=t; $('#undoB').style.display=can?'':'none';
+  $('#undo').classList.add('show'); clearTimeout(undoT); undoT=setTimeout(hideUndo,can?4000:2000);
+}
+function hideUndo(){ $('#undo')?.classList.remove('show'); }
+
+/* 鼠标移开 5 秒自动收起（钉住就不收） */
+function startAuto(){ if(pinned||mode!=='card') return; stopAuto(); const l=$('#autoline'); l.classList.remove('run'); void l.offsetWidth; l.classList.add('run'); autoT=setTimeout(()=>{ setMode(focusMode?'dot':'cap'); renderCap(); },5000); }
+function stopAuto(){ clearTimeout(autoT); $('#autoline')?.classList.remove('run'); }
+function touch(){ stopAuto(); }
+function scheduleQuiet(){ clearTimeout(quietT); quietT=setTimeout(()=>{ if(!items.length && mode==='cap'){ setMode('dot'); renderCap(); } },4000); }
+
+function expand(i){ if(i!=null) cur=i; snzOpen=false; setMode('card'); renderCard(); }
+
+/* ── 菜单栏下拉 ── */
+function syncMenu(){
+  rollTo($('#mn'),items.length||'');
+  $('#mi').classList.toggle('alert',status()==='alert');
+  if($('#drop').classList.contains('open')) buildDrop();
+}
+function buildDrop(){
+  const d=$('#drop');
+  d.innerHTML=`<div class="hd"><b>${items.length?items.length+' 件在等你':'没事在等你'}</b><span>本周 ¥38.20</span></div>
+    ${items.map((it,i)=>`<div class="row" data-i="${i}">${pIcon(it.p)}<span>${it.title}</span><small>${it.ago}</small></div>`).join('')}
+    <hr><div class="sum"><span>在跑 <b>2</b></span><span>久未动 <b>1</b></span><span>收件箱 <b>4</b></span></div><hr>
+    <div class="cmd" id="capCmd">记一句…<kbd>⌘J</kbd></div>
+    <div class="cap-in" id="capIn"><input placeholder="随手记一句，回车进收件箱"><p>谛听会猜它是待办、想法还是给某个项目的话，你确认后才归档。</p></div>
+    <div class="cmd" data-c="main">打开主窗口<kbd>⌘O</kbd></div>
+    <div class="cmd" data-c="fold">${mode==='card'?'收起悬浮窗':'展开悬浮窗'}</div>
+    <div class="cmd" data-c="pause">暂停 1 小时（只留 P0）${paused?'<span class="on">暂停中 ✓</span>':''}</div>`;
+}
+function toggleDrop(force){
+  const d=$('#drop'), open=force??!d.classList.contains('open');
+  if(open){ buildDrop(); const r=$('#mi').getBoundingClientRect(); d.style.left=Math.min(innerWidth-310,r.left-120)+'px'; }
+  d.classList.toggle('open',open); $('#mi').classList.toggle('open',open);
+}
+const pauseUntil=()=>{ const t=new Date(Date.now()+3600e3); return t.getHours()+':'+String(t.getMinutes()).padStart(2,'0'); };
+
+/* ── 讲解 ── */
+function narrate(){
+  const s=status(); let t;
+  if(mode==='dot') t= focusMode?'<b>专注模式</b>：只剩一个点，颜色就是总状态。点它展开。':'<b>安静</b>：没事在等，缩成一个绿点。';
+  else if(mode==='cap') t= !items.length?'<b>没事在等你</b>。过几秒会再缩成一个绿点。': s==='alert'?'<b>P0 卡住</b>：唯一会变红、慢闪的状态，和飞书即时提醒的条件一样。':paused?'<b>暂停中</b>：一小时内只有 P0 会出声。':'<b>胶囊</b>：只露数字和下一件。点一下展开。';
+  else if(listOpen) t='<b>摊开全部</b>：一件两行，滚轮在里面滚。鼠标停在一行上能直接「看过了 / 稍后」；点一行，它变回大卡片。';
+  else t= pinned?'<b>已钉住</b>：鼠标移开也不会收起。':'<b>展开</b>：一次只看一件。鼠标移开 5 秒自动收起（底边那条线就是倒计时）。';
+  $('#now').innerHTML=t;
+}
+
+/* ── 拖动 + 吸附四角 ── */
+let drag=null;
+fw.addEventListener('pointerdown',e=>{
+  if(e.target.closest('button,.chip,[data-a]')) return;
+  if(mode==='card' && !e.target.closest('[data-drag]')) return;
+  drag={x:e.clientX,y:e.clientY,moved:false}; fw.setPointerCapture(e.pointerId);
+});
+fw.addEventListener('pointermove',e=>{
+  if(!drag) return; const dx=e.clientX-drag.x, dy=e.clientY-drag.y;
+  if(!drag.moved && Math.hypot(dx,dy)<4) return;
+  drag.moved=true; fw.classList.remove('snap'); fw.classList.add('drag'); fw.style.transform=`translate(${dx}px,${dy}px)`;
+});
+function endDrag(){
+  if(!drag) return; const d=drag; drag=null; fw.classList.remove('drag');
+  if(!d.moved){ if(mode!=='card'){ expand(); } return; }
+  const r=fw.getBoundingClientRect(), D=$('#desk').getBoundingClientRect();
+  const cx=r.left+r.width/2, cy=r.top+r.height/2;
+  snapTo((cy<D.top+D.height/2?'t':'b')+(cx<D.left+D.width/2?'l':'r'), r);
+}
+fw.addEventListener('pointerup',endDrag);
+fw.addEventListener('lostpointercapture',endDrag);
+window.addEventListener('pointerup',endDrag);
+function snapTo(c, r){
+  r=r||fw.getBoundingClientRect();
+  fw.style.transform=''; fw.className='fw '+c+(mode==='card'?' card':'')+(listOpen&&mode==='card'?' listing':'');
+  const n=fw.getBoundingClientRect();
+  fw.style.transform=`translate(${r.left-n.left}px,${r.top-n.top}px)`;
+  void fw.offsetWidth; fw.classList.add('snap'); fw.style.transform='';
+  updateStack();
+}
+
+/* ── 事件 ── */
+$('#Lcard').addEventListener('click',e=>{
+  const q=e.target.closest('[data-q]');
+  if(q){ const i=+q.closest('.lrow').dataset.i; listResolve(i, q.dataset.q==='done'?'看过了':`稍后 · ${later2h()} 再出现`); touch(); return; }
+  const lr=e.target.closest('.lrow'); if(lr){ closeList(+lr.dataset.i); return; }
+  if(e.target.closest('#listB')){ listOpen?closeList():openList(); return; }
+  const a=e.target.closest('[data-a]'); if(a) return act(a.dataset.a);
+  const c=e.target.closest('[data-s]'); if(c){ resolve(`稍后 · ${c.dataset.s} 再出现`); return; }
+  if(e.target.closest('#pinB')){ pinned=!pinned; $('#pinB').classList.toggle('on',pinned); stopAuto(); narrate(); return; }
+  if(e.target.closest('#minB')){ setMode(focusMode?'dot':'cap'); renderCap(); if(!items.length) scheduleQuiet(); return; }
+  if(e.target.closest('#undoB')) return undo();
+  if(e.target.closest('#openMain')) showUndo('正在打开谛听主窗口…',false);
+});
+fw.addEventListener('mouseenter',()=>stopAuto());
+['#st1','#st2'].forEach(s=>$(s).addEventListener('click',e=>{ e.stopPropagation(); openList(); }));
+$('#Lcard').addEventListener('scroll',e=>{ if(e.target.id==='cList') fades(); },true);
+/* 在单张卡片上滚一下滚轮 = 摊开全部 */
+fw.addEventListener('wheel',e=>{
+  if(mode!=='card'||listOpen||items.length<2) return;
+  e.preventDefault(); if(Date.now()<wheelHold) return; wheelAcc+=Math.abs(e.deltaY);
+  if(wheelAcc>24) openList();
+},{passive:false});
+fw.addEventListener('mouseleave',()=>{ if(mode==='card') startAuto(); });
+$('#mi').onclick=e=>{ e.stopPropagation(); toggleDrop(); };
+document.addEventListener('click',e=>{ if(!e.target.closest('#drop,#mi')) toggleDrop(false); });
+$('#drop').addEventListener('click',e=>{
+  const r=e.target.closest('.row'); if(r){ toggleDrop(false); expand(+r.dataset.i); return; }
+  if(e.target.closest('#capCmd')){ const c=$('#capIn'); c.classList.add('show'); c.querySelector('input').focus(); return; }
+  const c=e.target.closest('[data-c]'); if(!c) return;
+  if(c.dataset.c==='fold'){ toggleDrop(false); mode==='card'?(setMode(focusMode?'dot':'cap'),renderCap()):expand(); }
+  if(c.dataset.c==='pause'){ paused=!paused; renderCap(); if(mode==='cap')size(); buildDrop(); narrate(); }
+  if(c.dataset.c==='main'){ toggleDrop(false); }
+});
+$('#drop').addEventListener('keydown',e=>{
+  if(e.key==='Enter' && e.target.tagName==='INPUT' && !e.isComposing && e.target.value.trim()){
+    const p=e.target.parentElement; p.innerHTML='<p style="color:var(--ok);font-size:12px;padding:6px 4px">✓ 已记进收件箱 ·「我记的」</p>'; setTimeout(()=>p.classList.remove('show'),1400);
+  }
+});
+document.addEventListener('keydown',e=>{
+  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='j'){ e.preventDefault(); toggleDrop(true); setTimeout(()=>$('#capCmd').click(),50); }
+  if(e.key==='Escape'){ if($('#drop').classList.contains('open')) toggleDrop(false); else if(listOpen) closeList(); }
+});
+
+/* 演示按钮 */
+document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{
+  const d=b.dataset.d;
+  if(d==='new'){ const n={...POOL[poolI++%POOL.length],id:nid++}; arrive(n); }
+  if(d==='p0'){ if(items.some(i=>i.title===P0NEW.title)) return; arrive({...P0NEW,id:nid++}); }
+  if(d==='clear'){ if(listOpen){ listOpen=false; renderCard('f'); } if(mode!=='card') expand(0); let k=0; const go=()=>{ if(!items.length) return; cur=0; resolve('看过了'); if(items.length) setTimeout(go,420); }; setTimeout(go,mode==='card'?0:450); }
+  if(d==='focus'){ focusMode=!focusMode; b.classList.toggle('on',focusMode); if(mode!=='card'){ setMode(focusMode?'dot':(items.length?'cap':'dot')); renderCap(); } narrate(); }
+  if(d==='reset') init();
+  if(d==='list'){ if(mode!=='card') expand(); setTimeout(openList, mode==='card'?0:300); }
+  if(d==='corner'){ const tr=fw.classList.contains('tr'); snapTo(tr?'bl':'tr'); b.textContent=tr?'换回右上角':'换到左下角'; }
+});
+function arrive(n){
+  clearTimeout(quietT);
+  // 按优先级插队
+  let at=items.findIndex(x=>x.p>n.p); if(at<0) at=items.length;
+  const viewing=items[cur]; items.splice(at,0,n);
+  if(viewing) cur=items.indexOf(viewing); else cur=0;
+  if(mode==='dot' && !focusMode) setMode('cap');
+  renderCap(); syncMenu();
+  if(mode==='card'){ renderCard(undefined,{flash:at}); const c=$('#newchip'); c.classList.add('show'); setTimeout(()=>c.classList.remove('show'),2200); }
+  else { shell.classList.remove('bump'); void shell.offsetWidth; shell.classList.add('bump'); }
+  narrate();
+}
+
+/* 时钟 + 打字 */
+function clock(){ const d=new Date(); $('#clock').textContent=`周四 ${d.getHours()}:${String(d.getMinutes()).padStart(2,'0')}`; }
+clock(); setInterval(clock,10000);
+const PROSE='Agent 让"开始一件事"变得很便宜。以前开一个新项目要想半天，现在一句话就让它跑起来了。可人的审阅注意力没有变多——每个会话停下都会叫你一声，你被叫得越来越碎。真正稀缺的，从来不是开始，而是接着往下做的那一下。';
+let ti=0; const tp=$('#typing');
+(function type(){ ti=(ti+1)%(PROSE.length+40); tp.innerHTML=PROSE.slice(0,Math.min(ti,PROSE.length))+'<i class="caret"></i>'; setTimeout(type, ti>PROSE.length?60:70+Math.random()*90); })();
+
+function init(){
+  items=BASE.map(x=>({...x})); cur=0; pinned=false; paused=false; hist=[]; snzOpen=false; focusMode=false; listOpen=false;
+  $('#Lcard').classList.remove('listing'); fw.classList.remove('listing');
+  $('#dFocus').classList.remove('on');
+  clearTimeout(quietT); stopAuto();
+  $('#Lcard').innerHTML='';
+  renderCard(); renderCap(); syncMenu();
+  setMode('cap');
+}
+init();
+</script>
+</body>
+</html>

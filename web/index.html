@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>谛听</title>
+<link rel="icon" type="image/png" sizes="32x32" href="/icons/diting-32.png?v=jadeite">
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/diting-192.png?v=jadeite">
+<link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png?v=jadeite">
+<script>
+  // 手机端（#/m）沿用原来那套界面，和桌面的新界面完全分开加载，样式互不干扰
+  window.DT_LEGACY = /^#\/m(\/|$)/.test(location.hash) || (!location.hash.replace(/^#\/?/, '') && innerWidth < 700);
+  (function () {
+    var files = window.DT_LEGACY
+      ? { css: ['/legacy/design.css'], js: ['/legacy/morph.js', '/legacy/app.js', '/legacy/mobile.js'] }
+      : { css: ['/v2.css'], js: ['/core.js', '/wait.js', '/inbox.js', '/projects.js', '/pages.js', '/search.js', '/app.js'] };
+    // 壳里打开时深浅由悬浮窗主题决定（壳在文档开头就写好 data-backdrop），不再读网页自己存的
+    if (!document.documentElement.hasAttribute('data-backdrop')) try { var t = localStorage.getItem('dt_theme'); if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t); } catch (e) {}
+    files.css.forEach(function (h) { document.write('<link rel="stylesheet" href="' + h + '">'); });
+    window.DT_JS = files.js;
+  })();
+</script>
+</head>
+<body>
+<script>
+  if (window.DT_LEGACY) {
+    document.body.className = 'win';
+    document.body.innerHTML = '<div id="root"><div class="main sub">正在读本机的会话…</div></div><div id="toast" role="status" aria-live="polite"></div><dialog id="dlg"></dialog><dialog id="cmdk" aria-label="命令与速记面板"></dialog><div id="ai-scrim" class="drawer-scrim"></div><aside id="ai-drawer" class="ai-drawer" aria-label="问 AI"></aside>';
+  } else {
+    document.body.innerHTML = '<div id="root"></div><div class="toasts" id="toasts"></div>';
+  }
+  window.DT_JS.forEach(function (s) { document.write('<script src="' + s + '"><\/script>'); });
+</script>
+</body>
+</html>
